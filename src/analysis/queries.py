@@ -55,16 +55,31 @@ def get_file_brief(
             for r in rows:
                 incoming_callers.append(dict(r))
 
-        # Who imports this module?
-        mod_stem = fpath.replace("/", ".").removesuffix(".py").removesuffix(".__init__")
-        importers = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT DISTINCT file_path, lineno FROM dependencies WHERE target_module = ? OR target_module LIKE ?",
-                (mod_stem, f"%{Path(fpath).stem}"),
-            ).fetchall()
-            if r["file_path"] != fpath
-        ]
+        # Who imports this module? (exact module/package match, no bare stem wildcard)
+        importers: List[Dict[str, Any]] = []
+        if fpath.endswith(".py"):
+            mod_stem = fpath.replace("/", ".").removesuffix(".py").removesuffix(".__init__")
+            file_stem = Path(fpath).stem
+            parent_mod = mod_stem.rsplit(".", 1)[0] if "." in mod_stem else ""
+            parent_dir = Path(fpath).parent.as_posix()
+            seen_imp: set[tuple[str, int]] = set()
+            for r in conn.execute("SELECT file_path, target_module, imported_symbols, lineno FROM dependencies").fetchall():
+                rf = r["file_path"]
+                if rf == fpath:
+                    continue
+                tmod = r["target_module"] or ""
+                isyms = {s.strip().split(" as ")[0].strip() for s in (r["imported_symbols"] or "").split(",") if s.strip()}
+                matched = False
+                if tmod == mod_stem or tmod.startswith(mod_stem + "."):
+                    matched = True
+                elif file_stem != "__init__" and parent_mod and tmod == parent_mod and file_stem in isyms:
+                    matched = True
+                elif file_stem != "__init__" and Path(rf).parent.as_posix() == parent_dir:
+                    if tmod == f".{file_stem}" or (tmod == "." and file_stem in isyms):
+                        matched = True
+                if matched and (rf, r["lineno"]) not in seen_imp:
+                    seen_imp.add((rf, r["lineno"]))
+                    importers.append({"file_path": rf, "lineno": r["lineno"]})
 
         decisions = [
             dict(r)

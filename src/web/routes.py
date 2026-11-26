@@ -32,10 +32,10 @@ from src.db.workspace import discover_projects
 from src.indexer.engine import sync_project
 from src.memory.exporter import render_markdown_report
 from src.memory.store import get_project_summary, query_memory
+from src.security import BLOCKED_FILE_PATTERNS, SafeFileError, resolve_safe_file
 from src.web.telemetry import get_system_telemetry
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-BLOCKED_FILE_PATTERNS = (".env", ".pem", ".key", ".p12", ".pfx", "secret", "credential", "id_rsa")
 MIME_MAP = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8"}
 
 
@@ -89,18 +89,10 @@ def _resolve_safe_project(raw_project: str) -> tuple[Optional[Path], Optional[JS
 
 
 def _resolve_safe_file(project_root: Path, rel_file: str) -> tuple[Optional[Path], Optional[JSONResponse]]:
-    clean = (rel_file or "").strip().lstrip("/")
-    if not clean or ".." in Path(clean).parts:
-        return None, JSONResponse({"error": "Invalid file path."}, status_code=400)
-    lower = clean.lower()
-    name_lower = Path(clean).name.lower()
-    if any(pat in name_lower for pat in BLOCKED_FILE_PATTERNS) or lower.startswith(".env"):
-        return None, JSONResponse({"error": "Forbidden: sensitive file access blocked."}, status_code=403)
-
-    target = (project_root / clean).resolve()
-    if not target.is_relative_to(project_root.resolve()) or not target.is_file():
-        return None, JSONResponse({"error": "File not found or outside project boundary."}, status_code=404)
-    return target, None
+    try:
+        return resolve_safe_file(project_root, rel_file), None
+    except SafeFileError as exc:
+        return None, JSONResponse({"error": str(exc)}, status_code=exc.status_code)
 
 
 def register_web_routes(app_or_mcp) -> None:

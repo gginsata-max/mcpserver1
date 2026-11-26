@@ -224,9 +224,11 @@ def resolve_and_link(conn: sqlite3.Connection) -> Dict[str, int]:
                 comp_meta[scomp]["edges"].add((tcomp, etype, cl["normalized_path"]))
                 matched = True
         if not matched and cl["target_service"]:
-            cand = f"svc_{cl['target_service']}"
-            if cand in comp_meta and cand != scomp:
-                comp_meta[scomp]["edges"].add((cand, etype, cl["target_service"]))
+            ts = cl["target_service"].strip().lower()
+            for cand in (f"svc_{ts}", f"svc_{ts}_service"):
+                if cand in comp_meta and cand != scomp:
+                    comp_meta[scomp]["edges"].add((cand, etype, cl["normalized_path"] or ts))
+                    break
 
     # Edges: EventBus pub -> sub (including wildcard match)
     pubs = cur.execute("SELECT file_path, topic_name FROM events WHERE direction = 'publish'").fetchall()

@@ -18,11 +18,13 @@ A modular, project-independent **Model Context Protocol (MCP)** server and inter
 
 ---
 
-## 12 High-Signal MCP Tools
+## 14 High-Signal MCP Tools (+ Prompts & Resource)
 
 | Tool | Type | Purpose |
 | :--- | :--- | :--- |
-| `project_status` | Read | Stage, last done, next step, and indexed counts (`memory_bank.db` read-only check). |
+| `project_status` | Read | Stage, last done, next step, and indexed counts (or workspace overview when no project is selected). |
+| `select_project` | Write (Session) | Select or clear the active session project so other tools can omit `project_path`. |
+| `read_file` | Read | Safely read line-numbered slices of project files (blocks path traversal and `.env`/key/secret files). |
 | `project_sync` | Write | Incremental 6-layer codebase sync + non-destructive legacy `memory-bank/` import. |
 | `file_brief` | Read | Single-call file briefing: symbols, routes, callers, events, flags, tests, decisions, errors, locks. |
 | `impact_analysis` | Read | Blast-radius analysis for a file, symbol, route, event topic, or feature flag + target `pytest` command. |
@@ -34,6 +36,9 @@ A modular, project-independent **Model Context Protocol (MCP)** server and inter
 | `coord_manage` | R/W | Atomic SQLite file locks (`BEGIN IMMEDIATE`) and shared multi-agent blackboard. |
 | `export_markdown` | Read/Write | Export a clean Markdown report from `memory_bank.db`. |
 | `agent_assets` | Read | List and inspect bundled `skills/`, `agents/`, and `rules/`. |
+
+- **Built-in MCP Prompts:** `session_start`, `architecture_review`, `impact_check`
+- **Built-in MCP Resource:** `memory://projects`
 
 ---
 

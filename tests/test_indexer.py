@@ -121,3 +121,41 @@ def test_topic_wildcard_matching() -> None:
     assert topic_matches("tenant.#", "tenant.created") is True
     assert topic_matches("order.*", "order.created") is True
     assert topic_matches("order.*", "order.item.created") is False
+
+
+def test_three_arg_service_http_wrapper_parsing(tmp_path: Path) -> None:
+    (tmp_path / "services" / "gateway").mkdir(parents=True)
+    (tmp_path / "services" / "gateway" / "app.py").write_text(
+        "class Gw:\n"
+        "    def call(self, svc_clients, tid):\n"
+        "        self.http_client.request('tenant', 'GET', f'/api/v1/tenants/{tid}')\n"
+        "        svc_clients.request_json('billing', 'POST', '/api/v1/invoices')\n",
+        encoding="utf-8",
+    )
+    res = sync_project(tmp_path)
+    assert res["counts"]["api_clients"] == 2
+    clients = get_architecture_map(tmp_path, scope="clients")["items"]
+    assert all(c["http_method"] in {"GET", "POST"} for c in clients)
+    assert all(c["normalized_path"] != "/GET" for c in clients)
+    by_svc = {c["target_service"]: c for c in clients}
+    assert by_svc["tenant"]["http_method"] == "GET"
+    assert by_svc["tenant"]["normalized_path"] == "/api/v1/tenants/{*}"
+    assert by_svc["billing"]["http_method"] == "POST"
+    assert by_svc["billing"]["normalized_path"] == "/api/v1/invoices"
+
+
+def test_impact_analysis_does_not_leak_across_same_stem_modules(tmp_path: Path) -> None:
+    (tmp_path / "services" / "alpha_service").mkdir(parents=True)
+    (tmp_path / "services" / "beta_service").mkdir(parents=True)
+    (tmp_path / "services" / "alpha_service" / "service.py").write_text("def run_alpha(): return 1\n", encoding="utf-8")
+    (tmp_path / "services" / "alpha_service" / "app.py").write_text(
+        "from services.alpha_service.service import run_alpha\n", encoding="utf-8"
+    )
+    (tmp_path / "services" / "beta_service" / "service.py").write_text("def run_beta(): return 2\n", encoding="utf-8")
+    (tmp_path / "services" / "beta_service" / "app.py").write_text(
+        "from services.beta_service.service import run_beta\n", encoding="utf-8"
+    )
+    sync_project(tmp_path)
+    impact = run_impact_analysis(tmp_path, "services/alpha_service/service.py")
+    assert "services/alpha_service/app.py" in impact["affected_files"]
+    assert "services/beta_service/app.py" not in impact["affected_files"]

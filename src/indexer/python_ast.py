@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 ROUTE_METHODS = {"get", "post", "put", "delete", "patch", "options", "head", "websocket", "api_route", "route"}
-HTTP_CALL_METHODS = {"get", "post", "put", "delete", "patch", "request", "head", "options"}
+VALID_HTTP_VERBS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+HTTP_CALL_METHODS = {"get", "post", "put", "delete", "patch", "request", "request_json", "request_raw", "head", "options"}
 EVENT_PUB_METHODS = {"publish", "emit", "dispatch", "send_event"}
 EVENT_SUB_METHODS = {"subscribe", "on", "listen", "register_handler"}
 FLAG_HELPERS = {"is_enabled", "is_feature_enabled", "feature_flag", "require_feature", "has_feature", "check_feature"}
@@ -427,17 +428,53 @@ class _PythonVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _extract_http_client_call(self, node: ast.Call, tail: str, callee: str) -> None:
-        if tail == "request" and len(node.args) >= 2:
-            method_str = _expr_to_path_str(node.args[0]).upper() or "ANY"
-            raw_target = _expr_to_path_str(node.args[1])
+        callee_parts = callee.split(".")
+        target_service = callee_parts[1] if callee_parts[0] == "self" and len(callee_parts) > 2 else callee_parts[0]
+        method_str = ""
+        raw_target = ""
+
+        if tail in ("request", "request_json", "request_raw"):
+            if len(node.args) >= 3:
+                a0 = _expr_to_path_str(node.args[0])
+                a1 = _expr_to_path_str(node.args[1])
+                a2 = _expr_to_path_str(node.args[2])
+                if a0 and a0.upper() not in VALID_HTTP_VERBS and a1.upper() in VALID_HTTP_VERBS:
+                    target_service = a0.strip() or target_service
+                    method_str = a1.upper()
+                    raw_target = a2
+                elif a0.upper() in VALID_HTTP_VERBS:
+                    method_str = a0.upper()
+                    raw_target = a1
+            elif len(node.args) == 2:
+                a0 = _expr_to_path_str(node.args[0])
+                a1 = _expr_to_path_str(node.args[1])
+                if a0.upper() in VALID_HTTP_VERBS:
+                    method_str = a0.upper()
+                    raw_target = a1
+                elif a1.upper() in VALID_HTTP_VERBS:
+                    target_service = a0.strip() or target_service
+                    method_str = a1.upper()
+                    raw_target = _expr_to_path_str(_get_kwarg(node, "path")) or _expr_to_path_str(_get_kwarg(node, "url"))
+            if not raw_target:
+                raw_target = _expr_to_path_str(_get_kwarg(node, "path")) or _expr_to_path_str(_get_kwarg(node, "url"))
+            if not method_str:
+                method_str = _expr_to_path_str(_get_kwarg(node, "method")).upper()
+            svc_kw = _expr_to_path_str(_get_kwarg(node, "service")) or _expr_to_path_str(_get_kwarg(node, "service_name"))
+            if svc_kw:
+                target_service = svc_kw.strip()
         elif node.args:
             method_str = tail.upper()
             raw_target = _expr_to_path_str(node.args[0])
         else:
             method_str = tail.upper()
-            raw_target = _expr_to_path_str(_get_kwarg(node, "url"))
+            raw_target = _expr_to_path_str(_get_kwarg(node, "url")) or _expr_to_path_str(_get_kwarg(node, "path"))
 
-        if not raw_target:
+        method_str = (method_str or "").upper()
+        if method_str not in VALID_HTTP_VERBS:
+            return
+        if not raw_target or raw_target.strip().upper() in VALID_HTTP_VERBS:
+            return
+        if "/" not in raw_target and "://" not in raw_target:
             return
         norm = normalize_route_path(raw_target)
         if not norm or norm == "/":
@@ -448,7 +485,7 @@ class _PythonVisitor(ast.NodeVisitor):
                 "caller_symbol": self._cur_scope(),
                 "client_kind": "python_http",
                 "http_method": method_str,
-                "target_service": callee.split(".")[0],
+                "target_service": target_service,
                 "raw_target": raw_target,
                 "normalized_path": norm,
                 "lineno": node.lineno,

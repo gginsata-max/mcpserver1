@@ -23,6 +23,27 @@ LEGACY_MB_MARKERS = (
 )
 
 
+_ACTIVE_PROJECT_ROOT: Optional[Path] = None
+
+
+def get_active_project() -> Optional[Path]:
+    """Return the currently selected session project root, if any."""
+    if _ACTIVE_PROJECT_ROOT is not None and _ACTIVE_PROJECT_ROOT.exists() and _ACTIVE_PROJECT_ROOT.is_dir():
+        return _ACTIVE_PROJECT_ROOT
+    return None
+
+
+def set_active_project(project_root: Optional[Path]) -> Optional[Path]:
+    """Set or clear the session-level active project root."""
+    global _ACTIVE_PROJECT_ROOT
+    if project_root is None:
+        _ACTIVE_PROJECT_ROOT = None
+        return None
+    resolved = project_root.expanduser().resolve()
+    _ACTIVE_PROJECT_ROOT = resolved
+    return resolved
+
+
 def get_workspace_root() -> Path:
     """Resolve the workspace root directory without hardcoded machine paths."""
     for env_key in ("WORKSPACE_ROOT", "WORKSPACE_DIR"):
@@ -136,12 +157,16 @@ def resolve_project_root(project_path: str = "", workspace_root: Optional[Path] 
 
         return translated
 
-    # Walk up from cwd to find nearest project root
+    # Walk up from cwd to find nearest project root (excluding workspace root itself)
     curr = Path.cwd().resolve()
     while True:
-        if is_project_dir(curr):
+        if curr != ws and is_project_dir(curr):
             return curr
         if curr == curr.parent:
             break
         curr = curr.parent
+
+    active = get_active_project()
+    if active is not None:
+        return active
     return Path.cwd().resolve()

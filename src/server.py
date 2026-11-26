@@ -1,4 +1,4 @@
-"""Antigravity MCP & Code Memory V3 Server (12 high-signal tools + optional web/HTTP)."""
+"""Antigravity MCP & Code Memory V3 Server (14 high-signal tools + prompts + resources + optional web/HTTP)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,15 @@ from src.analysis.queries import (
     run_impact_analysis,
 )
 from src.assets import list_assets, read_asset
-from src.config import get_dashboard_host, get_dashboard_port, get_workspace_root, is_project_dir, resolve_project_root
+from src.config import (
+    get_active_project,
+    get_dashboard_host,
+    get_dashboard_port,
+    get_workspace_root,
+    is_project_dir,
+    resolve_project_root,
+    set_active_project,
+)
 from src.db.connection import db_exists
 from src.db.workspace import discover_projects
 from src.coord.locks_bb import (
@@ -49,10 +57,26 @@ from src.memory.store import (
     record_feature_flag,
     record_progress,
 )
+from src.security import SafeFileError, read_safe_file_lines
 from src.web.routes import register_web_routes
 
 mcp = MCPServer("memory-bank-manager")
 register_web_routes(mcp)
+
+
+def _workspace_overview_payload(ws: Path) -> dict:
+    projects = discover_projects(ws)
+    for p in projects:
+        proot = Path(p["path"])
+        if db_exists(proot):
+            p["summary"] = get_project_summary(proot).get("counts", {})
+    active = get_active_project()
+    return {
+        "mode": "workspace_overview",
+        "workspace_root": str(ws),
+        "active_project": str(active) if active else None,
+        "projects": projects,
+    }
 
 
 @mcp.tool()
@@ -61,24 +85,58 @@ def project_status(project_path: str = "") -> str:
     ws = get_workspace_root()
     cleaned = (project_path or "").strip()
     if cleaned.lower() in ("list", "all", "*"):
-        projects = discover_projects(ws)
-        for p in projects:
-            proot = Path(p["path"])
-            if db_exists(proot):
-                p["summary"] = get_project_summary(proot).get("counts", {})
-        return json.dumps({"mode": "workspace_overview", "workspace_root": str(ws), "projects": projects}, indent=2, ensure_ascii=False)
+        return json.dumps(_workspace_overview_payload(ws), indent=2, ensure_ascii=False)
 
     root = resolve_project_root(cleaned, ws)
-    if not cleaned and (root == ws or (not db_exists(root) and not is_project_dir(root))):
-        projects = discover_projects(ws)
-        for p in projects:
-            proot = Path(p["path"])
-            if db_exists(proot):
-                p["summary"] = get_project_summary(proot).get("counts", {})
-        return json.dumps({"mode": "workspace_overview", "workspace_root": str(ws), "projects": projects}, indent=2, ensure_ascii=False)
+    active = get_active_project()
+    if not cleaned:
+        if active is not None and root == active:
+            summary = get_project_summary(root)
+            summary["active_project"] = str(root)
+            return json.dumps(summary, indent=2, ensure_ascii=False)
+        if root == ws or (not db_exists(root) and not is_project_dir(root)):
+            return json.dumps(_workspace_overview_payload(ws), indent=2, ensure_ascii=False)
 
     summary = get_project_summary(root)
     return json.dumps(summary, indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def select_project(project_path: str = "") -> str:
+    """Select or clear the session-level active project so subsequent tool calls can omit project_path."""
+    ws = get_workspace_root()
+    cleaned = (project_path or "").strip()
+    if not cleaned:
+        set_active_project(None)
+        return json.dumps({"active_project": None, "cleared": True}, indent=2, ensure_ascii=False)
+
+    root = resolve_project_root(cleaned, ws)
+    if not root.exists() or not root.is_dir():
+        return json.dumps({"error": f"Project directory not found: '{cleaned}'."}, indent=2, ensure_ascii=False)
+    if root == ws and not is_project_dir(root):
+        return json.dumps({"error": f"'{cleaned}' is the workspace root, not a specific project."}, indent=2, ensure_ascii=False)
+
+    selected = set_active_project(root)
+    return json.dumps(
+        {
+            "active_project": str(selected),
+            "name": root.name,
+            "summary": get_project_summary(root),
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+def read_file(file_path: str, start_line: int = 1, end_line: int = 200, project_path: str = "") -> str:
+    """Safely read a line-numbered slice of a project file (blocks path traversal and secret/env/key files)."""
+    root = resolve_project_root(project_path)
+    try:
+        res = read_safe_file_lines(root, file_path, start_line=start_line, end_line=end_line)
+        return json.dumps(res, indent=2, ensure_ascii=False)
+    except SafeFileError as exc:
+        return json.dumps({"error": str(exc), "status_code": exc.status_code}, indent=2, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -290,6 +348,51 @@ def agent_assets(action: str = "list", kind: str = "all", name: str = "") -> str
     if action.strip().lower() == "get":
         return read_asset(kind=kind, name=name)
     return json.dumps(list_assets(kind=kind), indent=2, ensure_ascii=False)
+
+
+@mcp.prompt()
+def session_start(project_name: str = "") -> str:
+    """Initialize a workspace session: select project, inspect status, and review recent decisions/errors."""
+    target = project_name.strip()
+    if target:
+        return (
+            f"1. Call `select_project(project_path='{target}')` to set the active project.\n"
+            f"2. Call `memory_query(section='all', limit=15)` to review recent decisions, resolved errors, and roadmap items.\n"
+            f"3. Summarize the current stage, last completed work, and next step in one concise line."
+        )
+    return (
+        "1. Call `project_status()` to list available workspace projects.\n"
+        "2. Ask or select the target project with `select_project(project_path='<name>')`.\n"
+        "3. Call `memory_query(section='all', limit=15)` and summarize stage and next steps."
+    )
+
+
+@mcp.prompt()
+def architecture_review(project_name: str = "", focus: str = "components") -> str:
+    """Review architectural components, routes, database models, or EventBus topology for a project."""
+    sel = f"First call `select_project(project_path='{project_name.strip()}')`.\n" if project_name.strip() else ""
+    return (
+        f"{sel}Inspect the project architecture using `architecture_map(scope='{focus}')`, "
+        "`architecture_map(scope='routes')`, and `architecture_map(scope='events')`. "
+        "Highlight key service boundaries, database relations, and any coupled modules."
+    )
+
+
+@mcp.prompt()
+def impact_check(target: str, project_name: str = "") -> str:
+    """Run a blast-radius impact analysis and read key affected files before modifying code."""
+    sel = f"First call `select_project(project_path='{project_name.strip()}')`.\n" if project_name.strip() else ""
+    return (
+        f"{sel}1. Run `impact_analysis(target='{target}')` to identify affected files, API routes, frontend callers, EventBus peers, and target pytest suites.\n"
+        f"2. Use `file_brief` and `read_file` on the top affected files before proposing edits."
+    )
+
+
+@mcp.resource("memory://projects")
+def workspace_projects_resource() -> str:
+    """Return discovered workspace projects and their V3 memory_bank.db counts as JSON."""
+    ws = get_workspace_root()
+    return json.dumps(_workspace_overview_payload(ws), indent=2, ensure_ascii=False)
 
 
 def main() -> None:

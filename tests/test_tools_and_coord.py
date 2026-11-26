@@ -12,12 +12,14 @@ from src.coord.tasks import approve_task, create_task
 from src.server import agent_assets, coord_manage, mcp, project_status, task_manage
 
 
-def test_server_exposes_exactly_12_tools() -> None:
+def test_server_exposes_exactly_14_tools() -> None:
     tools = mcp._tool_manager.list_tools()
     names = {t.name for t in tools}
-    assert len(tools) == 12
+    assert len(tools) == 14
     assert names == {
         "project_status",
+        "select_project",
+        "read_file",
         "project_sync",
         "file_brief",
         "impact_analysis",
