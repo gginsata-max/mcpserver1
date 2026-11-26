@@ -1,0 +1,21 @@
+services:
+  dashboard:
+    build: .
+    image: antigravity-mcp-dashboard:latest
+    container_name: antigravity-mcp-dashboard
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${DASHBOARD_HOST:-127.0.0.1}:${DASHBOARD_PORT:-8321}:8321"
+    volumes:
+      - ${WORKSPACE_DIR:-.}:/workspace
+      - ${GEMINI_DIR_HOST:-${HOME}/.gemini}:/gemini:ro
+    environment:
+      - PYTHONUNBUFFERED=1
+      - HOME=/tmp
+      - WORKSPACE_ROOT=/workspace
+      - HOST_WORKSPACE_ROOT=${HOST_WORKSPACE_ROOT:-}
+      - GEMINI_DIR=/gemini
+      - DASHBOARD_HOST=${DASHBOARD_HOST:-127.0.0.1}
+      - DASHBOARD_PORT=8321
+      - DASHBOARD_TOKEN=${DASHBOARD_TOKEN:-}

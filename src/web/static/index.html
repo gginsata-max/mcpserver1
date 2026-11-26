@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Antigravity V3 — Kod & Hafıza Kontrol Merkezi</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div id="toast-root" class="toast-root"></div>
+
+  <header>
+    <div class="header-brand">
+      <button class="btn-icon" id="btn-sidebar-toggle" title="Menüyü Daralt/Genişlet">☰</button>
+      <div class="brand-mark">AG3</div>
+      <div>
+        <div class="brand-title">Antigravity Control Center V3</div>
+        <div class="brand-sub">Tekil SQLite Hafıza & 6-Katmanlı Mimari Grafiği</div>
+      </div>
+    </div>
+
+    <div class="header-search-wrap">
+      <input type="text" id="global-search" class="input-search" placeholder="Hızlı FTS5 ara: sembol, rota, olay, karar...">
+      <div id="global-search-popover" class="search-popover hidden"></div>
+    </div>
+
+    <div class="header-telemetry">
+      <div class="tele-chip" id="chip-model">⚡ Agent</div>
+      <div class="tele-chip" id="chip-ctx">📊 0</div>
+      <div class="tele-chip" id="chip-ip">🌐 127.0.0.1:8321</div>
+    </div>
+
+    <div class="header-tools">
+      <button class="btn btn-primary" id="btn-sync">⚡ İndeksle</button>
+      <button class="btn" id="btn-connect-mcp">🔌 MCP Bağla</button>
+      <button class="btn" id="btn-export">📄 Rapor</button>
+      <button class="btn" id="btn-refresh" title="Yenile">⟳</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside id="sidebar">
+      <div class="sidebar-section">
+        <div class="nav-group-title">Görünümler</div>
+        <div class="sidebar-tabs" id="sidebar-tabs">
+          <div class="sidebar-tab-item active" data-tab="tab-graph">🕸️ Bağımlılık Grafiği</div>
+          <div class="sidebar-tab-item" data-tab="tab-impact">🎯 Etki Analizi & Brifing</div>
+          <div class="sidebar-tab-item" data-tab="tab-components">🧩 Bileşenler</div>
+          <div class="sidebar-tab-item" data-tab="tab-routes">⚡ Rotalar & İstemciler</div>
+          <div class="sidebar-tab-item" data-tab="tab-events">📡 EventBus & Bayraklar</div>
+          <div class="sidebar-tab-item" data-tab="tab-models">📦 DB Modelleri</div>
+          <div class="sidebar-tab-item" data-tab="tab-memory">🧠 Hafıza & Kararlar</div>
+          <div class="sidebar-tab-item" data-tab="tab-tasks">📋 Görevler & Onay</div>
+          <div class="sidebar-tab-item" data-tab="tab-coord">🔒 Kilitler & Pano</div>
+          <div class="sidebar-tab-item" data-tab="tab-files">📄 Dosya Görüntüleyici</div>
+        </div>
+      </div>
+      <div class="sidebar-projects-section">
+        <div class="nav-group-row">
+          <span class="nav-group-title">Projeler (<span id="project-count">0</span>)</span>
+          <button class="btn-xs" id="btn-sync-all" title="Tüm projeleri V3'e eşitle">Tümünü Tara</button>
+        </div>
+        <input type="text" id="project-search" class="input-search" placeholder="Proje ara...">
+        <div class="project-nav" id="project-nav"></div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="hero">
+        <div class="hero-top">
+          <div>
+            <h2 id="hero-name">Proje seçin</h2>
+            <div class="hero-path" id="hero-path">-</div>
+          </div>
+          <span class="tag tag-pill" id="hero-format">-</span>
+        </div>
+        <div class="stats-row">
+          <div class="stat-col"><span class="stat-head">Aşama</span><span class="stat-body" id="s-stage">-</span></div>
+          <div class="stat-col"><span class="stat-head">Son İş</span><span class="stat-body" id="s-last">-</span></div>
+          <div class="stat-col"><span class="stat-head">Sıradaki Adım</span><span class="stat-body" id="s-next">-</span></div>
+          <div class="stat-col"><span class="stat-head">6-Katman İndeksi</span><span class="stat-body" id="s-counts">-</span></div>
+        </div>
+      </div>
+
+      <section id="tab-graph" class="section-pane active">
+        <div class="box">
+          <div class="box-header">
+            <span class="box-title">İnteraktif Servis / API / EventBus / Ön Yüz Grafiği</span>
+            <div class="box-actions" id="graph-filters">
+              <label class="chk"><span class="dot" style="background:#38bdf8"></span><input type="checkbox" value="http" checked> HTTP</label>
+              <label class="chk"><span class="dot" style="background:#a855f7"></span><input type="checkbox" value="event" checked> EventBus</label>
+              <label class="chk"><span class="dot" style="background:#22c55e"></span><input type="checkbox" value="frontend_api" checked> Frontend</label>
+              <label class="chk"><span class="dot" style="background:#f59e0b"></span><input type="checkbox" value="fk" checked> DB FK</label>
+              <label class="chk"><span class="dot" style="background:#71717a"></span><input type="checkbox" value="import" checked> Import</label>
+              <button class="btn-xs" id="btn-zoom-in">+</button>
+              <button class="btn-xs" id="btn-zoom-out">-</button>
+              <button class="btn-xs" id="btn-zoom-reset">Sıfırla</button>
+            </div>
+          </div>
+          <div class="graph-wrap">
+            <svg id="dep-svg" viewBox="0 0 960 520">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#71717a"></path>
+                </marker>
+              </defs>
+              <g id="graph-viewport"></g>
+            </svg>
+          </div>
+          <div id="graph-node-detail" class="detail-strip">Bir düğüme tıklayarak gelen/giden bağlantıları inceleyin.</div>
+        </div>
+      </section>
+
+      <section id="tab-impact" class="section-pane">
+        <div class="box">
+          <div class="box-header">
+            <span class="box-title">Etki Analizi (Blast Radius) & Dosya Brifingi</span>
+          </div>
+          <div class="toolbar">
+            <input type="text" id="impact-input" list="impact-suggestions" class="input-search" style="flex:1;" placeholder="Dosya yolu, /api/..., TOPIC_..., sembol veya feature flag...">
+            <datalist id="impact-suggestions"></datalist>
+            <button class="btn btn-primary" id="btn-impact">🎯 Etki Analizi</button>
+            <button class="btn" id="btn-brief">📋 Dosya Brifingi</button>
+          </div>
+          <div id="impact-visual"></div>
+          <details id="impact-raw-wrap" class="raw-details hidden">
+            <summary>Ham JSON Çıktısı</summary>
+            <pre id="impact-output" class="output-panel"></pre>
+          </details>
+        </div>
+      </section>
+
+      <section id="tab-components" class="section-pane"><div class="box"><div class="box-title">Mimari Bileşenler</div><div id="components-grid" class="card-grid"></div></div></section>
+      <section id="tab-routes" class="section-pane"><div class="box"><div class="box-title">API Rotaları & İstemci Çağrıları</div><div id="routes-container"></div></div></section>
+      <section id="tab-events" class="section-pane"><div class="box"><div class="box-title">EventBus Konuları & Config/Bayraklar</div><div id="events-container"></div></div></section>
+      <section id="tab-models" class="section-pane"><div class="box"><div class="box-title">Veritabanı Modelleri & FK İlişkileri</div><div id="models-container"></div></div></section>
+      <section id="tab-memory" class="section-pane"><div class="box"><div class="box-title">Proje Hafızası (Yol Haritası, Kararlar, Hatalar, Bayraklar)</div><div id="memory-container"></div></div></section>
+
+      <section id="tab-tasks" class="section-pane">
+        <div class="box">
+          <div class="box-header">
+            <span class="box-title">Görev Yönetimi & İnsan Onayı</span>
+            <div class="box-actions">
+              <select id="task-filter-status" class="input-search" style="width:160px;">
+                <option value="">Tüm Durumlar</option>
+                <option value="proposed">Onay Bekleyen</option>
+                <option value="approved">Onaylanan</option>
+                <option value="in_progress">Sürdürülen</option>
+                <option value="done">Tamamlanan</option>
+                <option value="blocked">Engellenen</option>
+                <option value="rejected">Reddedilen</option>
+              </select>
+              <button class="btn" id="btn-new-task">+ Yeni Görev</button>
+              <button class="btn btn-primary" id="btn-batch-approve">✓ Seçilenleri Onayla</button>
+            </div>
+          </div>
+          <div id="task-summary-row" class="summary-cards"></div>
+          <div id="tasks-container"></div>
+        </div>
+      </section>
+
+      <section id="tab-coord" class="section-pane">
+        <div class="box">
+          <div class="box-header">
+            <span class="box-title">Dosya Kilitleri & Blackboard</span>
+            <button class="btn" id="btn-reset-locks">Kilitleri Sıfırla</button>
+          </div>
+          <div id="coord-container"></div>
+        </div>
+      </section>
+
+      <section id="tab-files" class="section-pane">
+        <div class="box">
+          <div class="box-header">
+            <span class="box-title">Güvenli Dosya Görüntüleyici</span>
+            <select id="file-selector" class="input-search" style="width:360px;"></select>
+          </div>
+          <pre id="file-viewer" class="file-box">Dosya seçin...</pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: MCP CLIENT CONNECT -->
+  <div id="modal-mcp" class="modal-overlay hidden">
+    <div class="modal-window">
+      <div class="modal-head">
+        <strong>🔌 Masaüstü & CLI MCP Bağlantı Ayarları</strong>
+        <button class="btn-xs" data-close-modal="modal-mcp">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted-text">Claude Desktop, Gemini / Antigravity, Claude Code veya Cursor/Windsurf için hazır yapılandırmayı kopyalayın:</p>
+        <div class="tab-pills" id="mcp-client-tabs">
+          <button class="btn-xs active" data-cfg="claude_desktop_http">Claude Desktop (HTTP)</button>
+          <button class="btn-xs" data-cfg="claude_desktop_stdio">Claude Desktop (stdio)</button>
+          <button class="btn-xs" data-cfg="gemini_antigravity">Gemini / Antigravity</button>
+          <button class="btn-xs" data-cfg="claude_code_cli">Claude Code CLI</button>
+          <button class="btn-xs" data-cfg="cursor_windsurf">Cursor / Windsurf</button>
+        </div>
+        <pre id="mcp-config-preview" class="output-panel"></pre>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-primary" id="btn-copy-mcp-cfg">📋 Kopyala</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: MARKDOWN EXPORT -->
+  <div id="modal-export" class="modal-overlay hidden">
+    <div class="modal-window">
+      <div class="modal-head">
+        <strong>📄 Markdown Proje Raporu</strong>
+        <button class="btn-xs" data-close-modal="modal-export">✕</button>
+      </div>
+      <div class="modal-body">
+        <pre id="export-preview" class="output-panel"></pre>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" id="btn-copy-export">📋 Kopyala</button>
+        <button class="btn btn-primary" id="btn-download-export">⬇ İndir (.md)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: NEW TASK -->
+  <div id="modal-task" class="modal-overlay hidden">
+    <div class="modal-window" style="max-width:480px;">
+      <div class="modal-head">
+        <strong>+ Yeni Görev Oluştur</strong>
+        <button class="btn-xs" data-close-modal="modal-task">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label">İş Grubu</label>
+        <input type="text" id="new-task-proj" class="input-search" value="general">
+        <label class="field-label">Başlık</label>
+        <input type="text" id="new-task-title" class="input-search" placeholder="Örn: Kimlik doğrulama testlerini ekle">
+        <label class="field-label">Açıklama</label>
+        <textarea id="new-task-desc" class="input-search" rows="4" placeholder="Dosya, satır ve beklenen değişiklik..."></textarea>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-primary" id="btn-submit-task">Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
